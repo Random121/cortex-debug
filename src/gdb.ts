@@ -681,6 +681,9 @@ export class GDBDebugSession extends LoggingDebugSession {
                         feedbackTimer = null;
                     }
                 }
+                if (this.serverController.requiresSymbolsBeforeLaunch?.()) {
+                    await symbolsPromise;
+                }
                 await this.serverController.allocateRTTPorts();     // Must be done before serverArguments()
                 const executable = this.usingParentServer ? null : this.serverController.serverExecutable();
                 const args = this.usingParentServer ? [] : this.serverController.serverArguments();
