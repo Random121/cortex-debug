@@ -1,5 +1,8 @@
 import { DebugProtocol } from '@vscode/debugprotocol';
-import { ConfigurationArguments, GDBServerController, SWOConfigureEvent, createPortName, genDownloadCommands, getGDBSWOInitCommands } from './common';
+import {
+    ConfigurationArguments, GDBServerController, RTTServerHelper, SWOConfigureEvent,
+    createPortName, genDownloadCommands, getGDBSWOInitCommands, parseHexOrDecInt
+} from './common';
 import { EventEmitter } from 'events';
 
 export class PyOCDServerController extends EventEmitter implements GDBServerController {
@@ -8,6 +11,7 @@ export class PyOCDServerController extends EventEmitter implements GDBServerCont
 
     private args: ConfigurationArguments;
     private ports: { [name: string]: number };
+    private rttHelper: RTTServerHelper = new RTTServerHelper();
 
     constructor() {
         super();
@@ -58,12 +62,34 @@ export class PyOCDServerController extends EventEmitter implements GDBServerCont
         return commands;
     }
 
+    private rttCommands(): string[] {
+        const commands: string[] = [];
+        const rttConfig = this.args.rttConfig;
+
+        if (this.args.request === 'launch' && rttConfig.clearSearch) {
+            // The RTT control block may contain a valid search string from a previous run
+            // and RTT ends up outputting garbage. Or, the server could read garbage and
+            // misconfigure itself. Following will clear the RTT header which
+            // will cause the server to wait for the server to actually be initialized
+            commands.push(`interpreter-exec console "monitor fill 8 ${rttConfig.address} ${rttConfig.searchId.length} 0"`);
+        }
+
+        return commands;
+    }
+
     public swoAndRTTCommands(): string[] {
         const commands: string[] = [];
+
         if (this.args.swoConfig.enabled) {
             const swocommands = this.SWOConfigurationCommands();
             commands.push(...swocommands);
         }
+
+        if (this.args.rttConfig.enabled && !this.args.pvtIsReset) {
+            const rttCommands = this.rttCommands();
+            commands.push(...rttCommands);
+        }
+
         return commands;
     }
 
@@ -79,7 +105,46 @@ export class PyOCDServerController extends EventEmitter implements GDBServerCont
     }
 
     public allocateRTTPorts(): Promise<void> {
-        return Promise.resolve();
+        return this.rttHelper.allocateRTTPorts(this.args.rttConfig);
+    }
+
+    public requiresSymbolsBeforeLaunch(): boolean {
+        const rttConfig = this.args.rttConfig;
+        return rttConfig.enabled && (!rttConfig.address || rttConfig.address === 'auto');
+    }
+
+    private buildRTTChannelConfig(channel: number, port: number): Record<string, unknown> {
+        return {
+            number: channel,
+            mode: 'server',
+            port: port,
+        };
+    }
+
+    private buildRTTConfig(): string {
+        const channels: Record<string, unknown>[] = [];
+
+        for (const [channelString, portString] of Object.entries(this.rttHelper.rttLocalPortMap)) {
+            const channel = parseInt(channelString, 10);
+            const port = parseInt(portString, 10);
+
+            channels.push(this.buildRTTChannelConfig(channel, port));
+        }
+
+        if (channels.length === 0) {
+            return null;
+        }
+
+        const config = {
+            'pname': this.args.rttConfig.processorName,
+            'control-block': {
+                address: parseHexOrDecInt(this.args.rttConfig.address),
+                size: this.args.rttConfig.searchSize
+            },
+            'channel': channels
+        };
+
+        return JSON.stringify([config]);
     }
 
     public serverArguments(): string[] {
@@ -107,6 +172,13 @@ export class PyOCDServerController extends EventEmitter implements GDBServerCont
             serverargs.push(this.args.cmsisPack.toString());
         }
 
+        if (this.args.rttConfig.enabled) {
+            const config = this.buildRTTConfig();
+            if (config) {
+                serverargs.push('-O', `rtt=${config}`);
+            }
+        }
+
         if (this.args.swoConfig.enabled) {
             const source = this.args.swoConfig.source;
             if ((source === 'probe') || (source === 'socket') || (source === 'file')) {
@@ -126,6 +198,7 @@ export class PyOCDServerController extends EventEmitter implements GDBServerCont
         if (this.args.serverArgs) {
             serverargs = serverargs.concat(this.args.serverArgs);
         }
+
         return serverargs;
     }
 
@@ -156,5 +229,7 @@ export class PyOCDServerController extends EventEmitter implements GDBServerCont
     }
 
     public debuggerLaunchStarted(): void {}
-    public debuggerLaunchCompleted(): void {}
+    public debuggerLaunchCompleted(): void {
+        this.rttHelper.emitConfigures(this.args.rttConfig, this);
+    }
 }

@@ -215,6 +215,7 @@ export interface SWOConfiguration {
 
 export interface RTTConfiguration {
     enabled: boolean;
+    processorName?: string;
     address: string;
     searchSize: number;
     searchId: string;
@@ -398,6 +399,7 @@ export interface GDBServerController extends EventEmitter {
     allocateRTTPorts(): Promise<void>;
     swoAndRTTCommands(): string[];
     serverExecutable(): string;
+    requiresSymbolsBeforeLaunch?(): boolean;
     serverArguments(): string[];
     initMatch(): RegExp;
     serverLaunchStarted(): void;

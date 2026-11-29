@@ -1147,6 +1147,10 @@
                                         "description": "Enable/Disable RTT",
                                         "default": false
                                     },
+                                    "processorName": {
+                                        "type": "string",
+                                        "description": "Name of the core to connect to for RTT when debugging a multicore target. Only for pyOCD."
+                                    },
                                     "address": {
                                         "type": "string",
                                         "description": "Address to start searching for the RTT control block. Use \"auto\" for Cortex-Debug to use the address from elf file",
@@ -2371,6 +2375,10 @@
                                         "type": "boolean",
                                         "description": "Enable/Disable RTT",
                                         "default": false
+                                    },
+                                    "processorName": {
+                                        "type": "string",
+                                        "description": "Name of the core to connect to for RTT when debugging a multicore target. Only for pyOCD."
                                     },
                                     "address": {
                                         "type": "string",
